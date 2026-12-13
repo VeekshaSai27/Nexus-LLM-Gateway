@@ -1,3 +1,5 @@
+from uuid import uuid4
+from datetime import datetime, timezone
 
 from app.schemas.chat import (
     ChatCompletionRequest,
@@ -7,60 +9,42 @@ from app.schemas.chat import (
     ChatCompletionUsage
 )
 
-from uuid import uuid4
-from datetime import datetime, timezone
+from app.providers.factory import get_provider
 
 
 async def process_chat_request(
     request: ChatCompletionRequest
 ) -> ChatCompletionResponse:
 
-    # Generate a unique request ID
-    request_id = f"chatcmpl-{uuid4().hex}"
+    provider = get_provider("gemini")
 
-    # Get the latest user message
-    user_message = next(
-        (
-            message.content
-            for message in reversed(request.messages)
-            if message.role == "user"
-        ),
-        None
-    )
+    provider_response = await provider.generate(request)
 
-    if user_message is None:
-        response_content = (
-            "Nexus received the request, but no user message was provided."
-        )
-    else:
-        response_content = (
-            "Nexus Gateway is working in mock mode. "
-            f"Your message was: {user_message}"
-        )
-
-    # Construct an OpenAI-compatible response
     response = ChatCompletionResponse(
+        id=f"chatcmpl-{uuid4().hex}",
 
-        id=request_id,
+        created=int(
+            datetime.now(timezone.utc).timestamp()
+        ),
 
-        created=int(datetime.now(timezone.utc).timestamp()),
-
-        model=request.model,
+        model=provider_response.model,
 
         choices=[
             ChatCompletionChoice(
                 index=0,
+
                 message=ChatCompletionResponseMessage(
-                    content=response_content
+                    content=provider_response.content
                 ),
+
                 finish_reason="stop"
             )
         ],
 
         usage=ChatCompletionUsage(
-            prompt_tokens=0,
-            completion_tokens=0,
-            total_tokens=0
+            prompt_tokens=provider_response.prompt_tokens,
+            completion_tokens=provider_response.completion_tokens,
+            total_tokens=provider_response.total_tokens
         )
     )
 
